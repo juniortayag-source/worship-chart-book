@@ -1,4 +1,4 @@
-const { getPool, rowToDoc } = require("./_db");
+const { getPool, rowToDoc, noStore } = require("./_db");
 const { requireUser } = require("./_auth");
 const { logActivity } = require("./_activity");
 
@@ -8,6 +8,7 @@ const { logActivity } = require("./_activity");
 // independent of `sundays` — a date can have availability marked before
 // anyone has built a set for it (or even if no set ever gets built).
 module.exports = async (req, res) => {
+  noStore(res);
   let pool;
   try {
     pool = getPool();
@@ -37,22 +38,38 @@ module.exports = async (req, res) => {
       // someone else available or unavailable. Same guard rail as the
       // per-user annotation merge on PATCH /api/sundays/[id].
       const status = req.body.status === "yes" || req.body.status === "no" ? req.body.status : null;
-      const { rows } = await pool.query("SELECT data FROM availability WHERE id = $1", [date]);
-      const existing = rows.length ? rows[0].data : { date: date, responses: {} };
-      const responses = Object.assign({}, existing.responses || {});
+      const now = new Date().toISOString();
+      var row;
       if (status) {
-        responses[user.id] = status;
+        // Atomic — same reasoning as the per-user annotation save on
+        // PATCH /api/sundays/[id]: two people marking their availability
+        // for the same date around the same moment must not be able to
+        // have one answer silently overwrite the other's. This only ever
+        // touches this one user's own key under "responses", computed and
+        // written in a single statement with no separate read step for a
+        // concurrent write to land in between.
+        const { rows } = await pool.query(
+          "INSERT INTO availability (id, data) VALUES ($1, jsonb_build_object('date', $1::text, 'responses', jsonb_build_object($2::text, $3::text), 'updatedAt', $4::text)) " +
+            "ON CONFLICT (id) DO UPDATE SET data = " +
+            "jsonb_set(availability.data, '{responses}', COALESCE(availability.data->'responses', '{}'::jsonb) || jsonb_build_object($2::text, $3::text), true) " +
+            "|| jsonb_build_object('updatedAt', $4::text) " +
+            "RETURNING data",
+          [date, user.id, status, now]
+        );
+        row = rows[0].data;
       } else {
-        delete responses[user.id];
+        // Clearing: remove just this user's key from "responses" (the #-
+        // operator deletes one key at a path, atomically, same guarantee
+        // as above). If this date never had a row at all, there's nothing
+        // to clear.
+        const { rows } = await pool.query(
+          "UPDATE availability SET data = (data #- array['responses', $2]) || jsonb_build_object('updatedAt', $3::text) WHERE id = $1 RETURNING data",
+          [date, user.id, now]
+        );
+        row = rows.length ? rows[0].data : { date: date, responses: {}, updatedAt: now };
       }
-      const data = { date: date, responses: responses, updatedAt: new Date().toISOString() };
-      await pool.query(
-        "INSERT INTO availability (id, data) VALUES ($1, $2::jsonb) " +
-          "ON CONFLICT (id) DO UPDATE SET data = $2::jsonb",
-        [date, JSON.stringify(data)]
-      );
       await logActivity(pool, user, "availability_updated", { date: date, status: status });
-      res.status(200).json(Object.assign({ id: date }, data));
+      res.status(200).json(Object.assign({ id: date }, row));
       return;
     }
 

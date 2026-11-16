@@ -1,9 +1,10 @@
 const { randomUUID } = require("crypto");
-const { getPool, rowToDoc } = require("./_db");
+const { getPool, rowToDoc, noStore } = require("./_db");
 const { requireUser } = require("./_auth");
 const { logActivity } = require("./_activity");
 
 module.exports = async (req, res) => {
+  noStore(res);
   let pool;
   try {
     pool = getPool();

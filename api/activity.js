@@ -1,4 +1,4 @@
-const { getPool } = require("./_db");
+const { getPool, noStore } = require("./_db");
 const { requireUser } = require("./_auth");
 const { logActivity } = require("./_activity");
 
@@ -9,6 +9,7 @@ const { logActivity } = require("./_activity");
 // routes via api/_activity.js right after their own change succeeds;
 // there's no way to add one directly here.
 module.exports = async (req, res) => {
+  noStore(res);
   const user = requireUser(req, res);
   if (!user) return;
   if (!user.isAdmin) {

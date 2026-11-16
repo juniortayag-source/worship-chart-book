@@ -877,7 +877,12 @@
   // Thin wrapper around fetch(): throws with the server's error message (if
   // any) on a non-2xx response, otherwise resolves the parsed JSON body.
   function apiFetch(method, url, body) {
-    var opts = { method: method, headers: {} };
+    // no-store: without this, a browser (mobile Safari especially) can
+    // serve a GET like /api/sundays from its own cache instead of hitting
+    // the network — so a device that hasn't reloaded in a while can keep
+    // showing an older snapshot (missing an annotation added on another
+    // device/tab) even though the server already has the latest copy.
+    var opts = { method: method, headers: {}, cache: "no-store" };
     if (state.authToken) opts.headers["Authorization"] = "Basic " + state.authToken;
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
@@ -2534,32 +2539,53 @@
     }).join(" ");
     $("annoDrawPreviewPath").setAttribute("d", d);
   }
-  // Shortest distance from a point to one segment of a drawn line, in
-  // on-screen pixels — used to find which stroke (if any) the eraser is
-  // currently touching.
-  function distToSegment(px, py, x1, y1, x2, y2) {
-    var dx = x2 - x1, dy = y2 - y1;
-    var lenSq = dx * dx + dy * dy;
-    var t = lenSq ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq)) : 0;
-    var cx = x1 + t * dx, cy = y1 + t * dy;
-    return Math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
-  }
   var ERASER_RADIUS = 16;
+  // Erases just the part of a drawn line within ERASER_RADIUS pixels of
+  // (px, py) — like a real eraser rubbing out part of a pencil line, not a
+  // single click deleting the whole thing. Every point of the stroke within
+  // reach is dropped; whatever survives on either side of that gap becomes
+  // its own separate line (so erasing the middle of a line correctly leaves
+  // two shorter ones behind, each still draggable/eraseable on its own).
+  // Returns null if this stroke isn't touched at all (left completely
+  // alone), or the list of surviving piece(s) — zero, one, or more point
+  // arrays — otherwise.
+  function eraseFromStroke(a, px, py, rect) {
+    var touchedAny = false;
+    var keep = a.points.map(function (p) {
+      var x = (p.xPct / 100) * rect.width, y = (p.yPct / 100) * rect.height;
+      var dx = x - px, dy = y - py;
+      var hit = (dx * dx + dy * dy) <= (ERASER_RADIUS * ERASER_RADIUS);
+      if (hit) touchedAny = true;
+      return !hit;
+    });
+    if (!touchedAny) return null;
+    var pieces = [];
+    var run = [];
+    for (var i = 0; i < a.points.length; i++) {
+      if (keep[i]) {
+        run.push(a.points[i]);
+      } else {
+        if (run.length > 1) pieces.push(run);
+        run = [];
+      }
+    }
+    if (run.length > 1) pieces.push(run);
+    return pieces;
+  }
   function eraseAtPoint(px, py, rect) {
     var sun = currentSetlistSunday(); if (!sun) return;
     var list = userAnnotations(sun);
-    var before = list.length;
-    var remaining = list.filter(function (a) {
-      if (a.type !== "draw" || !a.points || a.points.length < 2) return true;
-      for (var i = 0; i < a.points.length - 1; i++) {
-        var x1 = (a.points[i].xPct / 100) * rect.width, y1 = (a.points[i].yPct / 100) * rect.height;
-        var x2 = (a.points[i + 1].xPct / 100) * rect.width, y2 = (a.points[i + 1].yPct / 100) * rect.height;
-        if (distToSegment(px, py, x1, y1, x2, y2) <= ERASER_RADIUS) return false;
-      }
-      return true;
+    var result = [];
+    var changed = false;
+    list.forEach(function (a) {
+      if (a.type !== "draw" || !a.points || a.points.length < 2) { result.push(a); return; }
+      var pieces = eraseFromStroke(a, px, py, rect);
+      if (pieces === null) { result.push(a); return; }
+      changed = true;
+      pieces.forEach(function (pts) { result.push({ id: uid(), type: "draw", points: pts }); });
     });
-    if (remaining.length !== before) {
-      sun.annotationsByUser[state.user.id] = remaining;
+    if (changed) {
+      sun.annotationsByUser[state.user.id] = result;
       annoEraseState.dirty = true;
       renderAnnotations(sun);
     }

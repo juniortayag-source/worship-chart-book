@@ -1,4 +1,4 @@
-const { getPool, rowToDoc } = require("../_db");
+const { getPool, rowToDoc, noStore } = require("../_db");
 const { deleteBlobs, allPageUrls } = require("../_blob");
 const { requireUser } = require("../_auth");
 const { logActivity } = require("../_activity");
@@ -15,6 +15,7 @@ function isQuietSongPatch(body) {
 }
 
 module.exports = async (req, res) => {
+  noStore(res);
   let pool;
   try {
     pool = getPool();

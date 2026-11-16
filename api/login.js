@@ -1,4 +1,4 @@
-const { getPool } = require("./_db");
+const { getPool, noStore } = require("./_db");
 const { userOf } = require("./_auth");
 const { logActivity } = require("./_activity");
 
@@ -10,6 +10,7 @@ const { logActivity } = require("./_activity");
 // itself (in this tab's sessionStorage) and attaches it to every request
 // from here on — there's no server-side session to manage.
 module.exports = async (req, res) => {
+  noStore(res);
   const user = userOf(req);
   if (!user) {
     res.setHeader("WWW-Authenticate", 'Basic realm="MFBC Worship Team", charset="UTF-8"');

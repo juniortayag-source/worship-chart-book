@@ -29,4 +29,13 @@ function rowToDoc(row) {
   return Object.assign({ id: row.id }, row.data);
 }
 
-module.exports = { getPool, rowToDoc };
+// Every route calls this before responding. Without it, a response can get
+// cached somewhere between the database and the browser (a shared device's
+// browser cache being the most common case) and a later GET can come back
+// stale — looking like a save on one device "didn't stick" when it actually
+// did, and just hasn't been seen by the device asking.
+function noStore(res) {
+  res.setHeader("Cache-Control", "no-store, must-revalidate");
+}
+
+module.exports = { getPool, rowToDoc, noStore };
