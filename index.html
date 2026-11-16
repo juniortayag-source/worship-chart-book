@@ -376,8 +376,9 @@
      pencil stroke instead of scrolling or moving another annotation. */
   .anno-draw-capture { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; touch-action: none; }
   .anno-draw-capture.active { pointer-events: auto; cursor: crosshair; }
+  .anno-draw-capture.active.erasing { cursor: cell; }
   .anno-draw-preview-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-  #annoAddDraw.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+  #annoAddDraw.active, #annoEraser.active { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 
   /* Setlist (all songs for one Sunday, one scrollable page) */
   .setlist-song-block { margin-bottom: 0; }
@@ -662,6 +663,7 @@
         <button class="btn small" id="annoAddCircle">+ Circle</button>
         <button class="btn small" id="annoAddArrow">+ Arrow</button>
         <button class="btn small" id="annoAddDraw" title="Drag anywhere on the set to draw; click again to stop">+ Draw</button>
+        <button class="btn small" id="annoEraser" title="Drag over a drawn line to erase it; click again to stop">Eraser</button>
       </div>
     </div>
     <div id="setlistCanvas" class="setlist-canvas">
@@ -2272,14 +2274,17 @@
           '<button class="anno-delete standalone editor-only" data-del="' + a.id + '" title="Remove" style="left:' + ((a.x1Pct + a.x2Pct) / 2) + '%;top:' + ((y1 + y2) / 2) + 'px;">&times;</button>';
       }
       if (a.type === "draw") {
+        // No per-stroke "x" here on purpose — a drawn line is erased with
+        // the Eraser tool (drag over it) instead, since a tiny x anchored to
+        // just the stroke's first point is a hard target to hit precisely,
+        // especially for a short or curved line.
         var dPts = a.points || [];
         if (dPts.length < 2) return "";
         var box = drawPathBox(dPts, canvasWidth, canvasHeight);
         return '<svg class="anno-draw-svg" data-annoid="' + a.id + '" style="left:' + box.minX + 'px;top:' + box.minY + 'px;width:' + box.w + 'px;height:' + box.h + 'px;" width="' + box.w + '" height="' + box.h + '">' +
           '<path class="anno-draw-hit" d="' + box.d + '" fill="none"></path>' +
           '<path class="anno-draw-line" d="' + box.d + '" fill="none" stroke="var(--chord)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>' +
-          "</svg>" +
-          '<button class="anno-delete standalone editor-only" data-del="' + a.id + '" title="Remove" style="left:' + dPts[0].xPct + '%;top:' + ((dPts[0].yPct / 100) * canvasHeight) + 'px;">&times;</button>';
+          "</svg>";
       }
       return "";
     }).join("");
@@ -2498,14 +2503,29 @@
   // in the set so a drag anywhere becomes a stroke instead of a scroll or a
   // drag of some other annotation; each pointerup commits the stroke drawn
   // so far as a new annotation and the tool stays armed for the next one.
+  // The Eraser tool shares that same capture layer (only one of the two can
+  // be active at a time) — instead of hunting for a tiny "x" on a drawn
+  // line, drag over any part of it to remove it.
   var annoDrawState = { active: false, drawing: false, pts: [] };
+  var annoEraseState = { active: false, erasing: false, dirty: false };
   function setDrawMode(on) {
     annoDrawState.active = !!on;
     annoDrawState.drawing = false;
     annoDrawState.pts = [];
+    if (annoDrawState.active) setEraseMode(false);
     $("annoAddDraw").classList.toggle("active", annoDrawState.active);
-    $("annoDrawCapture").classList.toggle("active", annoDrawState.active);
+    $("annoDrawCapture").classList.toggle("active", annoDrawState.active || annoEraseState.active);
+    $("annoDrawCapture").classList.toggle("erasing", annoEraseState.active);
     $("annoDrawPreviewPath").setAttribute("d", "");
+  }
+  function setEraseMode(on) {
+    annoEraseState.active = !!on;
+    annoEraseState.erasing = false;
+    annoEraseState.dirty = false;
+    if (annoEraseState.active) setDrawMode(false);
+    $("annoEraser").classList.toggle("active", annoEraseState.active);
+    $("annoDrawCapture").classList.toggle("active", annoDrawState.active || annoEraseState.active);
+    $("annoDrawCapture").classList.toggle("erasing", annoEraseState.active);
   }
   function updateDrawPreview(rect) {
     var d = annoDrawState.pts.map(function (p, i) {
@@ -2514,19 +2534,59 @@
     }).join(" ");
     $("annoDrawPreviewPath").setAttribute("d", d);
   }
+  // Shortest distance from a point to one segment of a drawn line, in
+  // on-screen pixels — used to find which stroke (if any) the eraser is
+  // currently touching.
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1;
+    var lenSq = dx * dx + dy * dy;
+    var t = lenSq ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq)) : 0;
+    var cx = x1 + t * dx, cy = y1 + t * dy;
+    return Math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+  }
+  var ERASER_RADIUS = 16;
+  function eraseAtPoint(px, py, rect) {
+    var sun = currentSetlistSunday(); if (!sun) return;
+    var list = userAnnotations(sun);
+    var before = list.length;
+    var remaining = list.filter(function (a) {
+      if (a.type !== "draw" || !a.points || a.points.length < 2) return true;
+      for (var i = 0; i < a.points.length - 1; i++) {
+        var x1 = (a.points[i].xPct / 100) * rect.width, y1 = (a.points[i].yPct / 100) * rect.height;
+        var x2 = (a.points[i + 1].xPct / 100) * rect.width, y2 = (a.points[i + 1].yPct / 100) * rect.height;
+        if (distToSegment(px, py, x1, y1, x2, y2) <= ERASER_RADIUS) return false;
+      }
+      return true;
+    });
+    if (remaining.length !== before) {
+      sun.annotationsByUser[state.user.id] = remaining;
+      annoEraseState.dirty = true;
+      renderAnnotations(sun);
+    }
+  }
   $("annoAddDraw").addEventListener("click", function () { setDrawMode(!annoDrawState.active); });
+  $("annoEraser").addEventListener("click", function () { setEraseMode(!annoEraseState.active); });
   $("annoDrawCapture").addEventListener("pointerdown", function (e) {
-    if (!annoDrawState.active || state.role !== "editor") return;
+    if (!(annoDrawState.active || annoEraseState.active) || state.role !== "editor") return;
     if (e.button !== undefined && e.button !== 0) return;
     var rect = $("setlistCanvas").getBoundingClientRect();
+    try { $("annoDrawCapture").setPointerCapture(e.pointerId); } catch (err) {}
+    if (annoEraseState.active) {
+      annoEraseState.erasing = true;
+      eraseAtPoint(e.clientX - rect.left, e.clientY - rect.top, rect);
+      return;
+    }
     annoDrawState.drawing = true;
     annoDrawState.pts = [{ xPct: ((e.clientX - rect.left) / rect.width) * 100, yPct: ((e.clientY - rect.top) / rect.height) * 100 }];
-    try { $("annoDrawCapture").setPointerCapture(e.pointerId); } catch (err) {}
     updateDrawPreview(rect);
   });
   $("annoDrawCapture").addEventListener("pointermove", function (e) {
-    if (!annoDrawState.drawing) return;
     var rect = $("setlistCanvas").getBoundingClientRect();
+    if (annoEraseState.erasing) {
+      eraseAtPoint(e.clientX - rect.left, e.clientY - rect.top, rect);
+      return;
+    }
+    if (!annoDrawState.drawing) return;
     var xPct = ((e.clientX - rect.left) / rect.width) * 100, yPct = ((e.clientY - rect.top) / rect.height) * 100;
     var last = annoDrawState.pts[annoDrawState.pts.length - 1];
     if (Math.abs(xPct - last.xPct) * rect.width / 100 > 2 || Math.abs(yPct - last.yPct) * rect.height / 100 > 2) {
@@ -2535,15 +2595,24 @@
     updateDrawPreview(rect);
   });
   function finishDrawStroke() {
+    if (annoEraseState.erasing) {
+      annoEraseState.erasing = false;
+      if (annoEraseState.dirty) {
+        annoEraseState.dirty = false;
+        var sun = currentSetlistSunday();
+        if (sun) saveAnnotations(sun);
+      }
+      return;
+    }
     if (!annoDrawState.drawing) return;
     annoDrawState.drawing = false;
     $("annoDrawPreviewPath").setAttribute("d", "");
     if (annoDrawState.pts.length > 1) {
-      var sun = currentSetlistSunday();
-      if (sun) {
-        userAnnotations(sun).push({ id: uid(), type: "draw", points: annoDrawState.pts });
-        renderAnnotations(sun);
-        saveAnnotations(sun);
+      var sun2 = currentSetlistSunday();
+      if (sun2) {
+        userAnnotations(sun2).push({ id: uid(), type: "draw", points: annoDrawState.pts });
+        renderAnnotations(sun2);
+        saveAnnotations(sun2);
       }
     }
     annoDrawState.pts = [];
@@ -2551,7 +2620,7 @@
   $("annoDrawCapture").addEventListener("pointerup", finishDrawStroke);
   $("annoDrawCapture").addEventListener("pointercancel", finishDrawStroke);
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && annoDrawState.active) setDrawMode(false);
+    if (e.key === "Escape" && (annoDrawState.active || annoEraseState.active)) { setDrawMode(false); setEraseMode(false); }
   });
 
   $("annotationLayer").addEventListener("click", function (e) {
@@ -2568,7 +2637,7 @@
     saveAnnotations(sun);
   });
 
-  $("btnBackFromSetlist").addEventListener("click", function () { setDrawMode(false); setTab("tracker"); });
+  $("btnBackFromSetlist").addEventListener("click", function () { setDrawMode(false); setEraseMode(false); setTab("tracker"); });
 
   $("transUp").addEventListener("click", function () { state.transpose++; renderSongView(); });
   $("transDown").addEventListener("click", function () { state.transpose--; renderSongView(); });

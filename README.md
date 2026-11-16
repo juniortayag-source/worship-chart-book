@@ -151,7 +151,9 @@ A login is remembered on that browser/device (via `localStorage`) until
 doesn't sign you out, so there's no need to sign in again on
 every reload. Each person's notes and drawings on a Sunday's set (the
 Annotate bar: notes, shapes, arrows, and freehand drawing) are private to
-them; everyone sees the same songs, setlists, and chord charts.
+them; everyone sees the same songs, setlists, and chord charts. A drawn line
+has no delete button on it — use the Eraser tool (drag over any part of the
+line) to remove it instead.
 
 ### 5. Activity Log
 
