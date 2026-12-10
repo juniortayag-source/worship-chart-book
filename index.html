@@ -236,7 +236,15 @@
     display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--surface);
     border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 14px 0; box-shadow: var(--shadow);
   }
-  .controls-bar.sticky-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 4; }
+  /* The Annotate bar's z-index must beat the Draw/Eraser capture layer's (6)
+     and the annotation layer's (5): it's position:sticky, so once a Sunday's
+     set is scrolled at all, this bar sits visually on top of the chart (and
+     whatever overlay is active on it) below. Without a higher z-index here,
+     that capture layer — invisible, but still catching pointer events while
+     Draw/Eraser is on — would win hit-testing in the overlapping region and
+     swallow clicks meant for these buttons, even though the buttons remain
+     visible right on top of it. */
+  .controls-bar.sticky-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 8; }
   .control-group { display: flex; align-items: center; gap: 6px; }
   .control-group .label-txt { font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
   .stepper { display: flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
