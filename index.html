@@ -315,7 +315,7 @@
   .variant-add-row input[type="file"] { flex: 1; min-width: 160px; font-size: 0.8rem; }
 
   /* Image chart pages + chord tagging */
-  .chart-page-wrap { position: relative; display: block; line-height: 0; margin-bottom: 18px; }
+  .chart-page-wrap { position: relative; display: block; line-height: 0; margin-bottom: 4px; }
   .chart-page-wrap img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; user-select: none; }
   #taggerStage .chart-page-wrap img { cursor: crosshair; }
   .chord-tag {
@@ -2054,15 +2054,15 @@
   }
 
   // The gap above song #idx (1-based; song 0 has nothing before it) is a
-  // fixed margin-top in pixels: 18 right before an image-sourced song — the
-  // same breathing room a chart page already gets before the next page of
-  // the same song (.chart-page-wrap's own margin-bottom, which these two
-  // collapse together with rather than stack on top of) — and 52 anywhere
-  // else, where there's no page card of its own to lean on. Any gap value
-  // saved earlier (from when this was manually draggable) is still honored,
-  // so a Sunday someone already fine-tuned keeps its look.
+  // fixed margin-top in pixels: 4 right before an image-sourced song — the
+  // same tight breathing room a chart page already gets before the next
+  // page of the same song (.chart-page-wrap's own margin-bottom, which
+  // these two collapse together with rather than stack on top of) — and 52
+  // anywhere else, where there's no page card of its own to lean on. Any
+  // gap value saved earlier (from when this was manually draggable) is
+  // still honored, so a Sunday someone already fine-tuned keeps its look.
   var SETLIST_GAP_DEFAULT = 52;
-  var SETLIST_GAP_DEFAULT_IMAGE = 18;
+  var SETLIST_GAP_DEFAULT_IMAGE = 4;
   function setlistGapDefault(isImageSong) {
     return isImageSong ? SETLIST_GAP_DEFAULT_IMAGE : SETLIST_GAP_DEFAULT;
   }
