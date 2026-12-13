@@ -2054,13 +2054,15 @@
   }
 
   // The gap above song #idx (1-based; song 0 has nothing before it) is a
-  // fixed margin-top in pixels: 0 right before an image-sourced song (an
-  // uploaded chart page is its own visual break — extra blank space above it
-  // just duplicates what it already shows) and 52 anywhere else. Any gap
-  // value saved earlier (from when this was manually draggable) is still
-  // honored, so a Sunday someone already fine-tuned keeps its look.
+  // fixed margin-top in pixels: 18 right before an image-sourced song — the
+  // same breathing room a chart page already gets before the next page of
+  // the same song (.chart-page-wrap's own margin-bottom, which these two
+  // collapse together with rather than stack on top of) — and 52 anywhere
+  // else, where there's no page card of its own to lean on. Any gap value
+  // saved earlier (from when this was manually draggable) is still honored,
+  // so a Sunday someone already fine-tuned keeps its look.
   var SETLIST_GAP_DEFAULT = 52;
-  var SETLIST_GAP_DEFAULT_IMAGE = 0;
+  var SETLIST_GAP_DEFAULT_IMAGE = 18;
   function setlistGapDefault(isImageSong) {
     return isImageSong ? SETLIST_GAP_DEFAULT_IMAGE : SETLIST_GAP_DEFAULT;
   }
