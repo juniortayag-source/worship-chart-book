@@ -392,6 +392,11 @@
   .setlist-song-block { margin-bottom: 0; }
   .setlist-song-block h3 { font-size: 1.25rem; margin-bottom: 2px; }
   .setlist-song-block .meta-line { margin: 0 0 10px; }
+  /* An uploaded chart page already shows its own title, key and credits —
+     our text header above it would just repeat that, so it's screen-hidden
+     here too, not just at print time (see the matching rule under
+     @media print below). */
+  .setlist-song-block.image-source .song-block-header { display: none; }
   /* The adjustable gap between one song and the next. Its whole height
      lives in margin-top (set inline per-boundary, draggable by the handle),
      so dragging it to 0 — or further, negative — closes the whitespace and
@@ -2044,16 +2049,19 @@
           chartHtml = '<div class="meta-line">No chart to show yet.</div>';
         }
       }
-      return '<div class="setlist-song-block' + (isImageSong ? " image-source" : "") + '">' +
-        '<div class="song-block-header">' + titleHtml + metaHtml + "</div>" +
-        '<div class="chart-box">' + chartHtml + "</div></div>";
-    }).map(function (blockHtml, i) {
-      if (i === 0) return blockHtml;
-      var gapPx = setlistGapValue(sun, i);
+      return {
+        isImageSong: isImageSong,
+        html: '<div class="setlist-song-block' + (isImageSong ? " image-source" : "") + '">' +
+          '<div class="song-block-header">' + titleHtml + metaHtml + "</div>" +
+          '<div class="chart-box">' + chartHtml + "</div></div>"
+      };
+    }).map(function (block, i) {
+      if (i === 0) return block.html;
+      var gapPx = setlistGapValue(sun, i, block.isImageSong);
       return '<div class="setlist-gap" data-gapidx="' + i + '" style="margin-top:' + gapPx + 'px;">' +
         '<div class="setlist-gap-line"></div>' +
-        '<div class="setlist-gap-handle editor-only" title="Drag to close up the space before this song (drag further to overlap it) — double-click to reset">&#8597;</div>' +
-        "</div>" + blockHtml;
+        '<div class="setlist-gap-handle editor-only" title="Drag to adjust the space before this song (drag up far enough to overlap it) — double-click to reset">&#8597;</div>' +
+        "</div>" + block.html;
     }).join("");
     wireSetlistGapHandles(sun);
   }
@@ -2061,9 +2069,16 @@
   // The gap above song #idx (1-based; song 0 has nothing before it) is
   // stored as a plain margin-top in pixels, keyed by that index, so it's one
   // independent, draggable number per boundary rather than a fixed CSS rule.
+  // Its un-dragged default is 0 right before an image-sourced song (an
+  // uploaded chart page is its own visual break — extra blank space above it
+  // just duplicates what it already shows) and 52 anywhere else.
   var SETLIST_GAP_DEFAULT = 52;
-  function setlistGapValue(sun, idx) {
-    return (sun.gaps && sun.gaps[idx] !== undefined) ? sun.gaps[idx] : SETLIST_GAP_DEFAULT;
+  var SETLIST_GAP_DEFAULT_IMAGE = 0;
+  function setlistGapDefault(isImageSong) {
+    return isImageSong ? SETLIST_GAP_DEFAULT_IMAGE : SETLIST_GAP_DEFAULT;
+  }
+  function setlistGapValue(sun, idx, isImageSong) {
+    return (sun.gaps && sun.gaps[idx] !== undefined) ? sun.gaps[idx] : setlistGapDefault(isImageSong);
   }
   function saveSetlistGaps(sun) {
     apiFetch("PATCH", "/api/sundays/" + sun.id, { gaps: sun.gaps || {} }).catch(function (e) {
@@ -2077,6 +2092,8 @@
       var idx = gapEl.getAttribute("data-gapidx");
       var handle = gapEl.querySelector(".setlist-gap-handle");
       if (!handle) return;
+      var nextBlock = gapEl.nextElementSibling;
+      var isImageSong = !!(nextBlock && nextBlock.classList.contains("image-source"));
       function afterChange() {
         saveSetlistGaps(sun);
         // Annotations are positioned as a percentage of the whole canvas's
@@ -2087,7 +2104,7 @@
       handle.addEventListener("pointerdown", function (e) {
         if (e.button !== undefined && e.button !== 0) return;
         var startY = e.clientY;
-        var startGap = setlistGapValue(sun, idx);
+        var startGap = setlistGapValue(sun, idx, isImageSong);
         try { handle.setPointerCapture(e.pointerId); } catch (err) {}
         function onMove(ev) {
           var next = Math.min(300, Math.max(-1200, startGap + (ev.clientY - startY)));
@@ -2105,7 +2122,7 @@
       });
       handle.addEventListener("dblclick", function () {
         if (sun.gaps) delete sun.gaps[idx];
-        gapEl.style.marginTop = SETLIST_GAP_DEFAULT + "px";
+        gapEl.style.marginTop = setlistGapDefault(isImageSong) + "px";
         afterChange();
       });
     });
